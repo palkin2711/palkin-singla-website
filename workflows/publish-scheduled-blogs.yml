@@ -1,0 +1,33 @@
+name: Publish scheduled blogs
+on:
+  schedule:
+    # 04:30 UTC = 10:00 India. Second attempt only commits if the first missed.
+    - cron: "30,55 4 * 12,1 *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: scheduled-blog-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - name: Trigger Netlify when another article is due
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const dates = fs.readdirSync('blog-posts').filter(f=>f.endsWith('.html'))
+            .map(f=>fs.readFileSync('blog-posts/'+f,'utf8').match(/name="publish-at" content="([^"]+)"/)?.[1])
+            .filter(d=>d && Date.parse(d)<=Date.now()).sort();
+          if(dates.length) fs.writeFileSync('.scheduled-blog-build',dates.at(-1)+'\n');
+          JS
+          git add .scheduled-blog-build
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Release blog through $(cat .scheduled-blog-build)"
+          git push
